@@ -48,8 +48,8 @@
     <button id="examples">Carregar exemplos</button>
     <input type="search" id="q" placeholder="Filtrar por sistema, tribunal ou site…">
     <button id="copy" title="Copia a lista como texto de instrução para orientar a busca">Copiar como instrução</button>
-    <button id="export">Exportar</button>
-    <button id="import">Importar</button>
+    <button id="export">Backup</button>
+    <button id="import">Importar .json</button>
     <input type="file" id="file" accept="application/json" hidden>
   </div>
 </header>
@@ -73,6 +73,11 @@
       <button type="submit" class="primary">Salvar</button>
     </div>
   </form>
+</dialog>
+<dialog id="dlg-out">
+  <h2 id="out-title" style="margin:0 0 8px;font-size:1.1rem"></h2>
+  <textarea id="out-text" readonly style="min-height:240px"></textarea>
+  <div class="row"><button id="out-close">Fechar</button><button id="out-copy" class="primary">Copiar</button></div>
 </dialog>
 <div id="toast"></div>
 
@@ -110,7 +115,7 @@ let editing = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY))||[]; }catch{ return []; } }
-function save(){ localStorage.setItem(KEY, JSON.stringify(items)); }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(items)); }catch{} }
 function toast(m){ const t=$("toast"); t.textContent=m; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),1800); }
 function safeUrl(u){ return /^https?:\/\//i.test(u||"") ? u : ""; }
 
@@ -154,7 +159,10 @@ $("form").onsubmit=()=>{
 $("grid").onclick=e=>{
   const b=e.target.closest("button"); if(!b) return;
   if(b.dataset.e!=null) openDlg(+b.dataset.e);
-  if(b.dataset.d!=null && confirm("Excluir esta caixa?")){ items.splice(+b.dataset.d,1); save(); render(); }
+  if(b.dataset.d!=null){
+    if(b.dataset.armed){ items.splice(+b.dataset.d,1); save(); render(); }
+    else{ b.dataset.armed="1"; b.textContent="Confirmar?"; setTimeout(()=>{ b.textContent="Excluir"; delete b.dataset.armed; },3000); }
+  }
 };
 $("q").oninput=render;
 $("examples").onclick=()=>{
@@ -169,13 +177,16 @@ $("copy").onclick=async()=>{
       `${it.quando?`\n  Quando: ${it.quando}`:""}`+
       `${it.passos?`\n  Como: ${it.passos.split("\n").filter(Boolean).join(" → ")}`:""}`+
       `${it.obs?`\n  Obs.: ${it.obs}`:""}`).join("\n\n");
-  try{ await navigator.clipboard.writeText(txt); toast("Instrução copiada"); }catch{ prompt("Copie o texto:",txt); }
+  showText("Instrução para orientar a busca",txt);
 };
-$("export").onclick=()=>{
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)],{type:"application/json"}));
-  a.download="sistemas-tramitacao.json"; a.click(); URL.revokeObjectURL(a.href);
-};
+$("export").onclick=()=>showText("Backup da lista (guarde este texto; use Importar com um arquivo .json)",JSON.stringify(items,null,2));
+async function copyOut(){
+  const t=$("out-text"); t.select();
+  try{ await navigator.clipboard.writeText(t.value); toast("Copiado"); }catch{ toast("Selecione o texto e copie (Ctrl+C)"); }
+}
+function showText(title,txt){ $("out-title").textContent=title; $("out-text").value=txt; $("dlg-out").showModal(); $("out-text").select(); }
+$("out-copy").onclick=copyOut;
+$("out-close").onclick=()=>$("dlg-out").close();
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async e=>{
   const f=e.target.files[0]; if(!f) return;
