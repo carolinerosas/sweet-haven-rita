@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistemas de tramitação – guia de busca de andamentos</title>
+<style>
+  :root{--bg:#f6f4f1;--card:#fff;--ink:#23201d;--mute:#6f6861;--line:#e4dfd8;--accent:#7a3b52;--accent-soft:#f3e6ec}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+  header,main{max-width:980px;margin:0 auto;padding:24px 20px}
+  h1{margin:0 0 4px;font-size:1.5rem}
+  .sub{color:var(--mute);margin:0 0 16px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button,.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:8px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{color:#a02525}
+  input[type=search]{flex:1;min-width:180px;font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:18px}
+  .box{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+  .box h2{margin:0;font-size:1.1rem}
+  .tag{align-self:flex-start;background:var(--accent-soft);color:var(--accent);font-size:.75rem;padding:2px 8px;border-radius:99px}
+  .lbl{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin-top:4px}
+  .box p,.box ol{margin:0}
+  .box ol{padding-left:20px}
+  .box a{color:var(--accent);word-break:break-all}
+  .acts{display:flex;gap:6px;margin-top:auto;padding-top:6px}
+  .acts button{padding:4px 10px;font-size:.85rem}
+  .empty{margin-top:30px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:12px;padding:34px 16px}
+  dialog{border:none;border-radius:12px;padding:20px;width:min(560px,94vw);box-shadow:0 10px 40px #0004}
+  dialog::backdrop{background:#0006}
+  label{display:block;font-size:.85rem;color:var(--mute);margin-top:10px}
+  input[type=text],input[type=url],textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-top:3px}
+  textarea{min-height:80px;resize:vertical}
+  .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+  .note{font-size:.85rem;color:var(--mute);margin-top:18px}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#23201d;color:#fff;padding:8px 16px;border-radius:8px;opacity:0;transition:.25s;pointer-events:none}
+  #toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sistemas de tramitação processual</h1>
+  <p class="sub">Cada caixa indica em qual sistema o processo tramita e onde buscar os andamentos (PJe, TJRJ, SEEU, eproc etc.). Alimente a lista ou deixe vazia.</p>
+  <div class="bar">
+    <button class="primary" id="add">+ Nova caixa</button>
+    <button id="examples">Carregar exemplos</button>
+    <input type="search" id="q" placeholder="Filtrar por sistema, tribunal ou site…">
+    <button id="copy" title="Copia a lista como texto de instrução para orientar a busca">Copiar como instrução</button>
+    <button id="export">Exportar</button>
+    <button id="import">Importar</button>
+    <input type="file" id="file" accept="application/json" hidden>
+  </div>
+</header>
+<main>
+  <div id="grid" class="grid"></div>
+  <div id="empty" class="empty">Nenhuma caixa ainda. Clique em <b>+ Nova caixa</b> ou <b>Carregar exemplos</b>.</div>
+  <p class="note">Os dados ficam salvos só neste navegador. Confira os endereços antes de usar: alguns tribunais mudam de domínio ou sistema. Consulte sempre o sistema oficial do tribunal; esta lista é só um guia.</p>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h2 id="dtitle" style="margin:0 0 4px">Nova caixa</h2>
+    <label>Sistema <input type="text" id="f-sistema" required placeholder="Ex.: PJe, eproc, SEEU, e-SAJ, Projudi"></label>
+    <label>Tribunal / ramo <input type="text" id="f-tribunal" placeholder="Ex.: TJRJ, TRT-1, TRF2, vários"></label>
+    <label>Onde buscar (site) <input type="url" id="f-url" placeholder="https://…"></label>
+    <label>Quando usar (que tipo de processo) <textarea id="f-quando" placeholder="Ex.: ações cíveis recentes do TJRJ; execução penal…"></textarea></label>
+    <label>Como buscar (um passo por linha) <textarea id="f-passos" placeholder="Abrir o site&#10;Digitar o número CNJ&#10;Abrir a aba Movimentações"></textarea></label>
+    <label>Observações <textarea id="f-obs" placeholder="Exige certificado/login? Segredo de justiça? Captcha?"></textarea></label>
+    <div class="row">
+      <button type="button" id="cancel">Cancelar</button>
+      <button type="submit" class="primary">Salvar</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast"></div>
+
+<script>
+const KEY = "sistemas-tramitacao-v1";
+const EXAMPLES = [
+  {sistema:"PJe",tribunal:"Justiça Federal, Trabalhista, estaduais",url:"https://portaldeservicos.pdpj.jus.br/consulta",
+   quando:"Processos que tramitam em PJe (muito comum na Justiça do Trabalho, Federal e em vários TJs).",
+   passos:"Abrir a consulta pública do tribunal (ou o Portal de Serviços do PDPJ)\nInformar o número CNJ (0000000-00.0000.0.00.0000)\nAbrir o processo e ler a aba Movimentações/Expedientes",
+   obs:"Peças e documentos costumam exigir login com certificado digital ou advogado habilitado."},
+  {sistema:"TJRJ – Consulta processual",tribunal:"TJRJ",url:"https://www3.tjrj.jus.br/consultaprocessual/",
+   quando:"Processos do Tribunal de Justiça do RJ (consulta de andamento por número, nome ou OAB).",
+   passos:"Abrir a consulta processual do TJRJ\nBuscar pelo número CNJ, nome da parte ou OAB\nConferir as movimentações listadas",
+   obs:"Processos eletrônicos novos do TJRJ também podem estar em PJe/eproc; se não achar, tente o sistema indicado pelo tribunal."},
+  {sistema:"SEEU",tribunal:"Execução penal (vários TJs)",url:"https://seeu.pje.jus.br/seeu/",
+   quando:"Execução penal e medidas de segurança.",
+   passos:"Abrir o SEEU\nUsar a Consulta Pública de Processo\nInformar o número do processo de execução ou o nome do sentenciado",
+   obs:"Dados sensíveis: alguns campos só aparecem com login. Respeitar sigilo."},
+  {sistema:"eproc",tribunal:"TRF4, TJSC, TJRS, TJRJ, outros",url:"",
+   quando:"Processos em eproc (TRF2/TRF4, TJSC, TJRS e parte do TJRJ).",
+   passos:"Entrar na consulta pública do eproc do tribunal correspondente\nInformar o número do processo\nResolver o captcha e abrir os eventos",
+   obs:"Cada tribunal tem seu endereço próprio. Preencha o link do tribunal que você usa."},
+  {sistema:"e-SAJ",tribunal:"TJSP e outros",url:"https://esaj.tjsp.jus.br/cpopg/open.do",
+   quando:"Processos de 1º grau do TJSP e de tribunais que usam o e-SAJ.",
+   passos:"Abrir a consulta de processos de 1º grau\nSelecionar a forma de pesquisa (número, parte, OAB)\nAbrir o processo e ver Movimentações",
+   obs:""},
+  {sistema:"Projudi",tribunal:"TJPR, TJGO e outros",url:"https://projudi.tjpr.jus.br/projudi/",
+   quando:"Processos nos tribunais que adotam o Projudi.",
+   passos:"Abrir a consulta pública do Projudi do tribunal\nInformar o número do processo\nAbrir a aba Movimentações",
+   obs:""}
+];
+
+let items = load();
+let editing = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY))||[]; }catch{ return []; } }
+function save(){ localStorage.setItem(KEY, JSON.stringify(items)); }
+function toast(m){ const t=$("toast"); t.textContent=m; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),1800); }
+function safeUrl(u){ return /^https?:\/\//i.test(u||"") ? u : ""; }
+
+function render(){
+  const q = $("q").value.trim().toLowerCase();
+  const list = items.map((it,i)=>({it,i})).filter(({it})=>!q||JSON.stringify(it).toLowerCase().includes(q));
+  $("empty").style.display = items.length ? "none" : "block";
+  $("grid").innerHTML = list.map(({it,i})=>{
+    const passos = (it.passos||"").split("\n").map(s=>s.trim()).filter(Boolean);
+    const u = safeUrl(it.url);
+    return `<article class="box">
+      <h2>${esc(it.sistema)}</h2>
+      ${it.tribunal?`<span class="tag">${esc(it.tribunal)}</span>`:""}
+      ${it.quando?`<div class="lbl">Quando usar</div><p>${esc(it.quando)}</p>`:""}
+      ${u?`<div class="lbl">Onde buscar</div><p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></p>`:""}
+      ${passos.length?`<div class="lbl">Como buscar</div><ol>${passos.map(p=>`<li>${esc(p)}</li>`).join("")}</ol>`:""}
+      ${it.obs?`<div class="lbl">Observações</div><p>${esc(it.obs)}</p>`:""}
+      <div class="acts"><button data-e="${i}">Editar</button><button class="danger" data-d="${i}">Excluir</button></div>
+    </article>`;
+  }).join("");
+}
+
+function openDlg(i){
+  editing = i;
+  const it = i==null ? {} : items[i];
+  $("dtitle").textContent = i==null ? "Nova caixa" : "Editar caixa";
+  $("f-sistema").value=it.sistema||""; $("f-tribunal").value=it.tribunal||"";
+  $("f-url").value=it.url||""; $("f-quando").value=it.quando||"";
+  $("f-passos").value=it.passos||""; $("f-obs").value=it.obs||"";
+  $("dlg").showModal();
+}
+
+$("add").onclick=()=>openDlg(null);
+$("cancel").onclick=()=>$("dlg").close();
+$("form").onsubmit=()=>{
+  const it={sistema:$("f-sistema").value.trim(),tribunal:$("f-tribunal").value.trim(),url:$("f-url").value.trim(),
+    quando:$("f-quando").value.trim(),passos:$("f-passos").value.trim(),obs:$("f-obs").value.trim()};
+  if(editing==null) items.push(it); else items[editing]=it;
+  save(); render();
+};
+$("grid").onclick=e=>{
+  const b=e.target.closest("button"); if(!b) return;
+  if(b.dataset.e!=null) openDlg(+b.dataset.e);
+  if(b.dataset.d!=null && confirm("Excluir esta caixa?")){ items.splice(+b.dataset.d,1); save(); render(); }
+};
+$("q").oninput=render;
+$("examples").onclick=()=>{
+  const have=new Set(items.map(i=>i.sistema));
+  EXAMPLES.forEach(x=>{ if(!have.has(x.sistema)) items.push({...x}); });
+  save(); render(); toast("Exemplos carregados");
+};
+$("copy").onclick=async()=>{
+  if(!items.length) return toast("Lista vazia");
+  const txt="Ao buscar andamentos de um processo, identifique o sistema em que ele tramita e consulte o site correspondente:\n\n"+
+    items.map(it=>`• ${it.sistema}${it.tribunal?` (${it.tribunal})`:""}${it.url?` – ${it.url}`:""}`+
+      `${it.quando?`\n  Quando: ${it.quando}`:""}`+
+      `${it.passos?`\n  Como: ${it.passos.split("\n").filter(Boolean).join(" → ")}`:""}`+
+      `${it.obs?`\n  Obs.: ${it.obs}`:""}`).join("\n\n");
+  try{ await navigator.clipboard.writeText(txt); toast("Instrução copiada"); }catch{ prompt("Copie o texto:",txt); }
+};
+$("export").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)],{type:"application/json"}));
+  a.download="sistemas-tramitacao.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    const data=JSON.parse(await f.text());
+    if(!Array.isArray(data)) throw 0;
+    items=items.concat(data.filter(x=>x&&x.sistema).map(x=>({sistema:String(x.sistema),tribunal:String(x.tribunal||""),url:String(x.url||""),quando:String(x.quando||""),passos:String(x.passos||""),obs:String(x.obs||"")})));
+    save(); render(); toast("Importado");
+  }catch{ toast("Arquivo inválido"); }
+  e.target.value="";
+};
+render();
+</script>
+</body>
+</html>
